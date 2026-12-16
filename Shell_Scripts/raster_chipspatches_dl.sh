@@ -54,9 +54,17 @@
 #   sbatch Shell_Scripts/raster_chipspatches_dl.sh Data/Training_Data/R_Patches_Vector_Prod/ 0 vectors
 #
 # Band profile: R_Patches_Vector_Prod/ automatically builds the "prod" stack
-# (no ortho/lidar, NAIP keeps ndvi/ndwi); every other folder builds the
-# "factorial" stack. Override with HUC_STACK_PROFILE=<name> (see
-# stack_profiles() in R_Code_Analysis/huc_stack.R).
+# (no lidar, NAIP keeps ndvi/ndwi); every other folder builds the "factorial"
+# stack (v4, 2026-12-16 = prod + lidar). Override with HUC_STACK_PROFILE=<name>
+# (see stack_profiles() in R_Code_Analysis/huc_stack.R).
+#
+# Output folder: derived from VECTOR_DIR (patch_out_dir() in patch_groups.R)
+# unless PATCH_OUT_DIR is set. NYS_Wetlands_DL factorial v4 field patches = the
+# Prod footprints rasterized with the factorial profile into their own folder:
+#   HUC_STACK_PROFILE=factorial PATCH_OUT_DIR=Data/Training_Data/R_Patches_Factorial/ \
+#     sbatch Shell_Scripts/raster_chipspatches_dl.sh Data/Training_Data/R_Patches_Vector_Prod/ 1 vectors
+# (patch_out_dir() refuses Vector_Prod + factorial without PATCH_OUT_DIR, so
+# R_Patches_Prod/ cannot be overwritten by accident.)
 #
 # Note: a non-existent VECTOR_DIR aborts the job up front (the R script alone
 # would silently produce 0 patches).
@@ -86,6 +94,9 @@ unset SLURM_MEM_PER_CPU SLURM_MEM_PER_NODE SLURM_MEM_PER_GPU
 # so the srun'd Rscript workers see it.
 export REMOVE_EXISTING="${2:-${REMOVE_EXISTING:-0}}"
 echo "REMOVE_EXISTING=${REMOVE_EXISTING}"
+# Inherited via sbatch --export=ALL; exported so the srun'd workers see them.
+export HUC_STACK_PROFILE="${HUC_STACK_PROFILE:-}" PATCH_OUT_DIR="${PATCH_OUT_DIR:-}"
+echo "HUC_STACK_PROFILE=${HUC_STACK_PROFILE:-<auto>} PATCH_OUT_DIR=${PATCH_OUT_DIR:-<auto>}"
 
 source Shell_Scripts/batch_config.sh
 

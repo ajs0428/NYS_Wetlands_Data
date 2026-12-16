@@ -60,13 +60,20 @@ module load R/4.4.3
 export REMOVE_EXISTING="${1:-${REMOVE_EXISTING:-0}}"
 echo "REMOVE_EXISTING=${REMOVE_EXISTING}"
 
+# SRC_VECTOR_DIR: the field patch vectors the NWI boxes are built from (twins)
+# or kept clear of (extras). Default R_Patches_Vector_Reviewed/ (factorial v3).
+# NYS_Wetlands_DL factorial v4 (2026-12-16) uses the Prod footprints:
+#   SRC_VECTOR_DIR=Data/Training_Data/R_Patches_Vector_Prod/
+SRC_VECTOR_DIR="${SRC_VECTOR_DIR:-Data/Training_Data/R_Patches_Vector_Reviewed/}"
+echo "SRC_VECTOR_DIR=${SRC_VECTOR_DIR}"
+
 LOG="Shell_Scripts/logs/nwi_patch_$(date +%Y%m%d).log"
 echo "Logging to ${LOG}"
 
 Rscript R_Code_Analysis/NWI_Extract_From_Patches.R \
     "Data/NWI/NY_NWI_6347.gpkg" \
     "Data/Training_Data/R_Patches_Vector_NWI/" \
-    "Data/Training_Data/R_Patches_Vector_Reviewed/" >> "$LOG" 2>&1 &
+    "${SRC_VECTOR_DIR}" >> "$LOG" 2>&1 &
 
 wait
 echo "All Rscript executions completed."

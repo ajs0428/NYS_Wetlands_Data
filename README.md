@@ -15,7 +15,7 @@ Consumers:
 
 | Project | What it is | What it takes from here |
 |---|---|---|
-| `../NYS_Wetlands_DL` | Factorial benchmark, **frozen at tag `factorial-v3`** | `R_Patches`, `R_Patches_NWI`, `R_Patches_NWIextra`, `R_Patches_NWIextra10`; factorial stats JSON; all 7 per-HUC sources |
+| `../NYS_Wetlands_DL` | Factorial benchmark, **v4** (rerun on Prod footprints, 2026-12-16; v3 at tag `factorial-v3`) | `R_Patches_Factorial` (→ DL `R_Patches`), `R_Patches_NWI`, `R_Patches_NWIextra`, `R_Patches_NWIextra10`; all 8 per-HUC sources |
 | `../NYS_Wetlands_Prod` | Production U-Net (active) | `R_Patches_Prod`; prod stats JSON; 5 per-HUC sources (no ortho/lidar); `Shell_Scripts/batch_config.sh` |
 | `../NYS_Wetlands_GHG` | Dormant | predictor/prediction extractions at GHG field points |
 
@@ -42,8 +42,8 @@ assembled in memory and never written to disk. It defines two **stack profiles**
 
 | Profile | Used by | Sources (stack order) | NAIP bands |
 |---|---|---|---|
-| `factorial` (default) | `NYS_Wetlands_DL` | DEM, terrain, hydro, CHM, NAIP, ortho, lidar | `r g b nir` (`ndvi`/`ndwi` dropped) |
-| `prod` | `NYS_Wetlands_Prod` | DEM, terrain, hydro, CHM, NAIP | `r g b nir ndvi ndwi` |
+| `factorial` (default) | `NYS_Wetlands_DL` (v4) | DEM, terrain, hydro, HAND, CHM, NAIP, ortho (+ `ndvi_lo`/`ndwi_lo`), lidar | `r g b nir ndvi ndwi` |
+| `prod` | `NYS_Wetlands_Prod` | DEM, terrain, hydro, HAND, CHM, NAIP, ortho (+ `ndvi_lo`/`ndwi_lo`) | `r g b nir ndvi ndwi` |
 
 The profile is chosen by the `HUC_STACK_PROFILE` env var, otherwise by the patch
 vector folder (`R_Patches_Vector_Prod/` and `R_Patches_Vector_Inference/` → `prod`),
@@ -69,8 +69,8 @@ Sources:
   - `Lidar_HUC_Processing.R` collects and crops the processed rasters to a HUC12
 - NAIP Imagery (leaf on): raw bands - 'r', 'g', 'b', 'nir', plus 'ndvi', 'ndwi'
   - 2017 NAIP tiles from NOAA Digital Coast (Data/NAIP/noaa_digital_coast_2017/) are used because they were collected more consistently across NY State in the growing season
-  - `NAIP_Processing_CMD.R` collects and crops to a HUC12 (resampled onto the HUC DEM). `ndvi`/`ndwi` are written to the raster; the `factorial` profile drops them at stack time and the `prod` profile keeps them
-- NYS Ortho Imagery (leaf off, `factorial` profile only): raw bands - 'r_lo', 'g_lo', 'b_lo', 'nir_lo'
+  - `NAIP_Processing_CMD.R` collects and crops to a HUC12 (resampled onto the HUC DEM). `ndvi`/`ndwi` are written to the raster; both profiles keep them (factorial v3 dropped them)
+- NYS Ortho Imagery (leaf off, both profiles; `ndvi_lo`/`ndwi_lo` derived at stack time): raw bands - 'r_lo', 'g_lo', 'b_lo', 'nir_lo'
   - `Ortho_ftp.R` queries the NYS ortho index REST service and downloads/reprojects tiles to Data/Ortho/Tiles/. The requested year (ORTHO_YEAR in `Shell_Scripts/batch_config.sh`, currently 2024) is the *preferred* year; where a cluster has no coverage for it, the nearest available year fills the gap automatically
   - `gdaltindex_ortho.sh` rebuilds the tile footprint index (Data/Ortho/ortho_tiles.gpkg) — must run after every download batch, before the HUC step (`step_ortho_index.sh` does this inside the SLURM chain)
   - `Ortho_HUC_Processing.R` mosaics, crops, and aligns to a HUC12's DEM, preferring a single year per HUC and gap-filling with the nearest year (years used are written to the GeoTIFF metadata)
@@ -164,49 +164,32 @@ bash Shell_Scripts/check_stack_ready.sh all --no-bands
 `check_stack_ready.sh` always tests all seven sources. A HUC that is missing only
 `ortho` and/or `lidar` is still ready for the `prod` profile.
 
-## Pipeline 2 — training data for `NYS_Wetlands_DL` (factorial-v3, frozen)
+## Pipeline 2 — training data for `NYS_Wetlands_DL` (factorial v4)
 
-Profile `factorial`: 20 predictor bands + `MOD_CLASS`. Four patch folders with an
-identical band schema; the label source is the folder. This pipeline only needs
-rerunning to reproduce or extend the factorial.
+Profile `factorial` (v4, 2026-12-16): the `prod` profile plus lidar = 25 bands
+(DEM + 24 predictors) + `MOD_CLASS`. Four patch folders share one band schema,
+and the folder is the label source. All four are built from the **Prod
+footprints** (`R_Patches_Vector_Prod/`), so v4 field patches equal
+`R_Patches_Prod` plus the three lidar fractions. The full runbook is DL's
+`README.md` §A. The v3 recipe (from `R_Patches_Vector_Reviewed/`, 20 bands, plus a
+global min/max JSON) is retired and kept in git history.
 
 ```
-reviewed vectors                    R_Patches_Vector_Reviewed/   (field + GIS-reviewed; source of truth)
-   ├─ nwi_in_patch_extract.sh       → R_Patches_Vector_NWI/        NWI labels on the same footprints
-   └─ nwiextra_in_patch_extract.sh  → R_Patches_Vector_NWIextra/   1x extra NWI patches in the same HUC12s
-        (preset x10)                → R_Patches_Vector_NWIextra10/ 8x more; spills to stack-ready HUCs
-
-check_patch_vectors.sh <vector dir>            report what will rasterize (read-only)
-raster_chipspatches_dl.sh <vector dir>         → R_Patches/, R_Patches_NWI/, R_Patches_NWIextra/, R_Patches_NWIextra10/
-dl_extract_normalize_stats.sh (factorial)      → Data/HUC_Raster_Stacks/HUC_DL_Stacks_Extracted_Values.json
+R_Patches_Vector_Prod/  (HUC_STACK_PROFILE=factorial PATCH_OUT_DIR=.../R_Patches_Factorial/)
+   ├─ raster_chipspatches_dl.sh                                → R_Patches_Factorial/  (field; DL's R_Patches)
+   ├─ nwi_in_patch_extract.sh      (SRC_VECTOR_DIR=Vector_Prod) → R_Patches_Vector_NWI/        twins
+   └─ nwiextra_in_patch_extract.sh (SRC_VECTOR_DIR=Vector_Prod) → R_Patches_Vector_NWIextra/   1x extras
+        (preset x10, COUNT_DIR=R_Patches_Factorial/)            → R_Patches_Vector_NWIextra10/ 8x more
+raster_chipspatches_dl.sh <NWI vector dir> 1 vectors          → R_Patches_NWI/, R_Patches_NWIextra/, R_Patches_NWIextra10/
 ```
 
-```bash
-# 1. NWI label arms (login node, minutes). Add 1 as the first arg to rebuild.
-bash Shell_Scripts/nwi_in_patch_extract.sh
-bash Shell_Scripts/nwiextra_in_patch_extract.sh            # 1x set
-bash Shell_Scripts/nwiextra_in_patch_extract.sh 1 x10      # 10x arm; needs the 1x set first
+Prerequisites:
+- lidar metrics for every Prod HUC12. 38 were built without them; see DL's `factorial_experiment/lidar_gap_v4_pairs.txt`.
+- `check_stack_ready.sh <sel> --profile factorial` (8 sources, including HAND).
 
-# 2. Check, then rasterize each vector folder (default folder = reviewed)
-bash   Shell_Scripts/check_patch_vectors.sh
-sbatch Shell_Scripts/raster_chipspatches_dl.sh
-sbatch Shell_Scripts/raster_chipspatches_dl.sh Data/Training_Data/R_Patches_Vector_NWI/
-sbatch Shell_Scripts/raster_chipspatches_dl.sh Data/Training_Data/R_Patches_Vector_NWIextra/
-sbatch Shell_Scripts/raster_chipspatches_dl.sh Data/Training_Data/R_Patches_Vector_NWIextra10/ 0 vectors
+`patch_out_dir()` refuses to combine `R_Patches_Vector_Prod/` with the factorial profile unless `PATCH_OUT_DIR` is set, so `R_Patches_Prod/` can't be overwritten by accident. p1p99 scaling comes from the patches, so v4 needs no `dl_extract_normalize_stats.sh` run.
 
-# 3. Global min/max over the factorial stack
-HUC_STACK_PROFILE=factorial sbatch Shell_Scripts/dl_extract_normalize_stats.sh batch1 batch2 batch3
-```
-
-Hand-off (manual copy; no script does this):
-
-- the four `Data/Training_Data/R_Patches*/` folders → `../NYS_Wetlands_DL/Data/Training_Data/`
-- `HUC_DL_Stacks_Extracted_Values.json` → `../NYS_Wetlands_DL/Data/Training_Data/`
-- inference source rasters are pulled per HUC by DL's `Shell_Scripts/rsync_huc_sources.sh`
-  (`--pairs` takes the `_valid_pairs.txt` from `check_stack_ready.sh`)
-
-The JSON currently in `Data/HUC_Raster_Stacks/` (2026-08-26) is newer than the
-copy the frozen factorial trained with (2026-08-17). Don't overwrite the DL copy.
+Hand-off (manual rsync): `R_Patches_Factorial/` → `../NYS_Wetlands_DL/Data/Training_Data/R_Patches/`, and the three NWI folders to the same names. Inference sources are pulled per HUC by DL's `Shell_Scripts/rsync_huc_sources.sh` (`--pairs` takes the `_valid_pairs.txt` from `check_stack_ready.sh`).
 
 ## Pipeline 3 — training data for `NYS_Wetlands_Prod` (active)
 

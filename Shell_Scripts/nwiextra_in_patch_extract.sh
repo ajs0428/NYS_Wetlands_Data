@@ -96,6 +96,13 @@ module load R/4.4.3
 export REMOVE_EXISTING="${1:-${REMOVE_EXISTING:-0}}"
 echo "REMOVE_EXISTING=${REMOVE_EXISTING}"
 
+# SRC_VECTOR_DIR: the field patch vectors the NWI boxes are built from (twins)
+# or kept clear of (extras). Default R_Patches_Vector_Reviewed/ (factorial v3).
+# NYS_Wetlands_DL factorial v4 (2026-12-16) uses the Prod footprints:
+#   SRC_VECTOR_DIR=Data/Training_Data/R_Patches_Vector_Prod/
+SRC_VECTOR_DIR="${SRC_VECTOR_DIR:-Data/Training_Data/R_Patches_Vector_Reviewed/}"
+echo "SRC_VECTOR_DIR=${SRC_VECTOR_DIR}"
+
 PRESET="${2:-x1}"
 case "$PRESET" in
     x1)
@@ -112,6 +119,8 @@ case "$PRESET" in
         export MAX_ITER="${MAX_ITER:-100}"
         export STALL_LIMIT="${STALL_LIMIT:-10}"
         export SPILL="${SPILL:-1}"
+        # v4: COUNT_DIR=Data/Training_Data/R_Patches_Factorial/ (the Prod-footprint
+        # field rasters), so targets are 8 x the v4 per-HUC field count.
         export COUNT_DIR="${COUNT_DIR:-Data/Training_Data/R_Patches/}"
         if [ -z "${READY_PAIRS:-}" ]; then
             READY_OUT="Shell_Scripts/logs/nwiextra10_stack_ready_$(date +%Y%m%d).txt"
@@ -136,7 +145,7 @@ echo "Logging to ${LOG}"
 Rscript R_Code_Analysis/NWIextra_Extract_From_Patches.R \
     "Data/NWI/NY_NWI_6347.gpkg" \
     "${OUT_DIR}" \
-    "Data/Training_Data/R_Patches_Vector_Reviewed/" \
+    "${SRC_VECTOR_DIR}" \
     "Data/NY_HUCS/NY_Cluster_Zones_250_CROP_NAomit_6347.gpkg" >> "$LOG" 2>&1 &
 
 wait

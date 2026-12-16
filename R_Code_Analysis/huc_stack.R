@@ -39,9 +39,15 @@ huc_source_dirs <- function() {
 ## A profile picks which source datasets go into the stack (in stack order) and
 ## which NAIP bands are dropped. Every consumer gets the same profile machinery,
 ## so a profile's band recipe still lives only in this file.
-##   factorial : the original 7-source stack (NYS_Wetlands_DL, factorial-v3).
-##               Default -- R_Patches, the NWI dirs, normalization stats and
-##               point extractions are unchanged.
+##   factorial : NYS_Wetlands_DL factorial v4 (redefined 2026-12-16; the v3
+##               7-source recipe -- no HAND, ndvi/ndwi dropped, no leaf-off
+##               indices -- is retired, see git history / tag factorial-v3 in
+##               NYS_Wetlands_DL). v4 = the prod profile PLUS lidar, so the
+##               patch band order is Prod's 22 bands followed by
+##               pct_below_1m pct_1m_to_5m pct_above_5m (25 predictors).
+##               Lidar is REQUIRED, so a HUC without lidar metrics does not
+##               stack. Default profile for every patch dir except
+##               R_Patches_Vector_Prod (see stack_profile()).
 ##   prod      : NYS_Wetlands_Prod. No lidar, so HUCs without it still stack;
 ##               NAIP keeps ndvi/ndwi (the prod14 bandset uses both). DEM stays
 ##               in as the reference grid even though the model does not use it
@@ -54,9 +60,9 @@ huc_source_dirs <- function() {
 ##               computed in the stack (see ortho_lo_indices()), never on disk.
 stack_profiles <- function() {
   list(
-    factorial = list(sources   = c("dem", "terr", "hydro", "chm", "naip", "ortho", "lidar"),
-                     naip_drop = c("ndvi", "ndwi"),
-                     ortho_indices = FALSE),
+    factorial = list(sources   = c("dem", "terr", "hydro", "hand", "chm", "naip", "ortho", "lidar"),
+                     naip_drop = character(),
+                     ortho_indices = TRUE),
     prod      = list(sources   = c("dem", "terr", "hydro", "hand", "chm", "naip", "ortho"),
                      naip_drop = character(),
                      ortho_indices = TRUE)
@@ -161,10 +167,11 @@ huc_sources_ready <- function(paths, huc_number) {
 ## --- Read + transform each source into a lazy SpatRaster ---------------------
 ## Band order of the final stack (the contract) is the profile's source order:
 ##   factorial: DEM, terrain(slope, TPI, Geomorph, meanc, dmv -- all bands kept),
-##              hydro(log flowacc), CHM, NAIP(ndvi/ndwi dropped), ortho, lidar
+##              hydro(log flowacc), hand, CHM, NAIP(ndvi/ndwi kept),
+##              ortho(r_lo g_lo b_lo nir_lo [+ ndvi_lo ndwi_lo]), lidar
 ##   prod     : DEM, terrain, hydro(log flowacc), hand, CHM,
 ##              NAIP(ndvi/ndwi kept), ortho(r_lo g_lo b_lo nir_lo)
-## The prod profile's ndvi_lo/ndwi_lo are NOT in these layers: they are derived
+## Both profiles' ndvi_lo/ndwi_lo are NOT in these layers: they are derived
 ## per window by build_huc_stack_patch() / build_huc_stack_full(), so opening a
 ## HUC never triggers a whole-HUC index computation (and huc_minmax() never
 ## needs them -- they are shift_scale bands with analytic [-1, 1] bounds).

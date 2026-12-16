@@ -197,6 +197,18 @@ patch_file_prefix <- function(bn) {
 #' R_Patches_Vector_NWIextra<N>/ (NWIextra, NWIextra10, ...) -> R_Patches_NWIextra<N>/.
 #' R_Patches_Vector_Inference/ (DL-prediction patches, Inference_ChipsPatches_DL.R) -> R_Patches_Inference/.
 patch_out_dir <- function(patch_path) {
+    ## PATCH_OUT_DIR overrides the folder derived from the vector dir. Added
+    ## 2026-12-16 for NYS_Wetlands_DL factorial v4: R_Patches_Vector_Prod/ built
+    ## with HUC_STACK_PROFILE=factorial (Prod bands + lidar fractions) must land
+    ## in its own folder (R_Patches_Factorial/), never on top of R_Patches_Prod/.
+    o <- Sys.getenv("PATCH_OUT_DIR", "")
+    if (nzchar(o)) return(paste0(sub("/+$", "", o), "/"))
+    if (grepl("R_Patches_Vector_Prod/?$", patch_path) &&
+        Sys.getenv("HUC_STACK_PROFILE", "") %in% c("factorial")) {
+        stop("R_Patches_Vector_Prod/ with HUC_STACK_PROFILE=factorial would write ",
+             "into R_Patches_Prod/; set PATCH_OUT_DIR (e.g. ",
+             "Data/Training_Data/R_Patches_Factorial/)")
+    }
     m <- regmatches(patch_path, regexec("R_Patches_Vector_(NWIextra[0-9]*)/?$", patch_path))[[1]]
     if (length(m) == 2) {
         paste0("Data/Training_Data/R_Patches_", m[2], "/")

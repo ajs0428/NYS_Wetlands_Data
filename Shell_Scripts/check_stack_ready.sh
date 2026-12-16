@@ -29,8 +29,8 @@ set -uo pipefail
 #                                           [--profile factorial|prod]
 #
 #   --profile  which stack_profiles() entry of huc_stack.R to check. factorial
-#              (default) = the seven sources above; prod = dem terr hydro hand
-#              chm naip ortho (no lidar, plus HAND).
+#              (default; NYS_Wetlands_DL v4) = dem terr hydro hand chm naip ortho
+#              lidar; prod = the same minus lidar.
 #
 #   SELECTION  one or more of:
 #     batchN         a batch name from Shell_Scripts/batch_config.sh
@@ -61,9 +61,9 @@ cd /ibstorage/anthony/NYS_Wetlands_Data/
 source Shell_Scripts/batch_config.sh   # GPKG + batchN arrays
 
 # === SOURCE LAYOUT (mirrors huc_source_dirs() in huc_stack.R) ===
-# Default = the factorial profile's seven sources. --profile prod (parsed
-# below) swaps in the prod profile's: no lidar, plus HAND.
-KEYS="dem terr hydro chm naip ortho lidar"
+# Default = the factorial profile's eight sources (v4, 2026-12-16: + HAND).
+# --profile prod (parsed below) swaps in the prod profile's: the same, no lidar.
+KEYS="dem terr hydro hand chm naip ortho lidar"
 
 subdir_for() {
     case "$1" in
