@@ -59,9 +59,12 @@ DATE=$(date +%Y%m%d)
 HBDIR="Shell_Scripts/logs/heartbeats"
 mkdir -p "$HBDIR"
 
-# Watchdog thresholds (minutes). A tile takes ~2-3 min, so 90 min of silence is
-# a hang, not a slow tile. DONE_GRACE covers the post-completion hang.
-LIDAR_STALL_MIN=${LIDAR_STALL_MIN:-90}
+# Watchdog thresholds (minutes). Most tiles take ~2-3 min, but NYC Topobathymetric
+# 2017 tiles (State Plane ftUS, 250-550 MB) can each take well over 10 min, and
+# at 90 min clusters 79/201 were killed before finishing their first tiles
+# (job 819873). 240 min of silence is a hang, not a slow tile.
+# DONE_GRACE covers the post-completion hang.
+LIDAR_STALL_MIN=${LIDAR_STALL_MIN:-240}
 LIDAR_DONE_GRACE_MIN=${LIDAR_DONE_GRACE_MIN:-10}
 
 unset SLURM_MEM_PER_CPU SLURM_MEM_PER_NODE SLURM_MEM_PER_GPU

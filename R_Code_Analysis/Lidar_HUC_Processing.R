@@ -23,6 +23,8 @@ library(dplyr)
 library(lidR)
 library(terra)
 
+source("R_Code_Analysis/lidar_collections.R")   # LIDAR_EXCLUDED_COLLECTIONS
+
 # terra cap derived from the SLURM per-task cgroup so it tracks the SBATCH
 # directives, not node RAM (memfrac is dropped because it reads node RAM, not
 # the cgroup). step_lidar.sh unsets SLURM_MEM_PER_CPU before srun, so it
@@ -75,6 +77,9 @@ lidar_index_all_sf_collect <- st_read("Data/Lidar/NYS_Lidar_All_Indexes.gpkg", q
     st_buffer(0) |> 
     dplyr::filter(as.numeric(st_area(geom)) > 500000)
 lidar_index_all_sf_noe <- lidar_index_all_sf_collect[!st_is_empty(lidar_index_all_sf_collect), ]
+# Drop collections with no usable point clouds (lidar_collections.R), so any
+# stray metrics tiles from them never enter the mean mosaic.
+lidar_index_all_sf_noe <- drop_excluded_lidar(lidar_index_all_sf_noe)
 ########################################################################################
 
 lidar_huc <- function(huc_num){

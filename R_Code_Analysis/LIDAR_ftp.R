@@ -7,6 +7,8 @@ library(terra)
 library(future)
 library(future.apply)
 
+source("R_Code_Analysis/lidar_collections.R")   # LIDAR_EXCLUDED_COLLECTIONS
+
 # Print warnings as they happen. R's default (warn = 0) buffers them and
 # collapses the tail into "There were 50 or more warnings", which threw away
 # every per-tile download/metric failure reason in past runs.
@@ -80,6 +82,9 @@ get_overlapping_tiles <- function(index_path, huc12_sf) {
     # The combined index can carry empty geometries from the merge; drop them.
     tile_index <- tile_index[!st_is_empty(tile_index), ]
 
+    # Drop collections with no usable point clouds (lidar_collections.R).
+    tile_index <- drop_excluded_lidar(tile_index)
+
     # Transform HUC12s to match tile index CRS
     huc12_transformed <- st_transform(huc12_sf, st_crs(tile_index))
 
@@ -131,13 +136,74 @@ compute_lidar_metrics <- function(las_path, out_dir, res = 1) {
 
     las <- readLAS(las_path, filter = "-drop_withheld -drop_class 7 18")
 
+    # Drop topobathy water classes (LAS 1.4 ASPRS: 40 bathymetric bottom,
+    # 41 water surface, 45 water column). NYC Topobathymetric 2017 tiles carry
+    # millions of them over open water; they sit outside the class-2 ground
+    # TIN, so normalize_height() fell back to single-threaded IDW for each and
+    # a tile took >30 min (vs ~1 min without them), which is what tripped the
+    # watchdog on clusters 79/201 (job 819873). Not vegetation either way.
+    # Done here, not in the LASlib filter: -drop_class only takes 0-31.
+    las <- filter_poi(las, !(Classification %in% c(40L, 41L, 45L)))
+
+    # Several collections ship LAS with no usable CRS: no projection VLRs at
+    # all (FEMA Susquehanna 2007, FEMA Delaware 2005/07, FEMA Oneida 2008,
+    # NYCDEP West of Hudson 2009) or GeoTIFF keys with a user-defined (32767)
+    # PCS that PROJ can't resolve (USGS 3 County 2014, FEMA Great Lakes 2014).
+    # Their header extents match the index footprints in UTM 18N meters to
+    # <1 m (checked 2026-12-17), so label them EPSG:6347; without this every
+    # such tile failed in project() with "input crs is not valid".
+    # NAD83 vs NAD83(2011) differ by ~1 m -- within the 1 m output grid.
+    # Guarded on the coordinate range so a non-UTM tile still fails loudly.
+    if (is.na(sf::st_crs(las))) {
+        h <- las@header@PHB
+        utm18 <- h[["Min X"]] > 1e5 && h[["Max X"]] < 9e5 &&
+                 h[["Min Y"]] > 4.4e6 && h[["Max Y"]] < 5.0e6
+        if (!utm18) stop("LAS has no CRS and coordinates are not UTM 18N-like: ",
+                         basename(las_path))
+        message("  No valid CRS in ", basename(las_path), "; assigning EPSG:6347")
+        sf::st_crs(las) <- 6347
+    }
+
+    # Keep only points inside the convex hull of the ground returns. tin()
+    # extrapolates every point outside the hull with knnidw, whose neighbour
+    # search crawls when the nearest ground is far away: on NYC shoreline
+    # tiles (piers, boats, bridges over open water; ground hull 35-66% of the
+    # tile) normalize_height() took >30 min, vs 5-7 s after this clip. Those
+    # points have no ground reference anyway. On inland tiles it drops a few
+    # dozen edge points (0.00%), checked 2026-12-17.
+    gxy <- las@data[Classification %in% c(2L, 9L), .(X, Y)]
+    if (nrow(gxy) < 3) stop("Fewer than 3 ground points: ", basename(las_path))
+    hv  <- gxy[grDevices::chull(gxy$X, gxy$Y)]
+    hull <- sf::st_sfc(sf::st_polygon(list(as.matrix(rbind(hv, hv[1])))),
+                       crs = sf::st_crs(las))
+    n_before <- npoints(las)
+    las <- clip_roi(las, hull)
+    n_out <- n_before - npoints(las)
+    if (n_out / n_before > 0.001) {
+        message("  Dropped ", n_out, " points (", round(100 * n_out / n_before, 1),
+                "%) outside the ground hull of ", basename(las_path))
+    }
+
     # Height-normalize using ground points (class 2) via TIN interpolation
     las <- normalize_height(las, tin())
 
     # Drop points with negative normalized heights (below-ground noise)
     las <- filter_poi(las, Z >= 0)
 
-    metrics <- pixel_metrics(las, ~veg_metrics(z = Z), res = res)
+    # Some collections are in feet (NYC Topobathymetric 2017: EPSG:2263, NAVD88
+    # ftUS, horizontal and vertical). Without scaling, `res` and veg_metrics'
+    # 1 m / 5 m height breaks would silently mean 1 ft / 5 ft. Grid at `res`
+    # metres in native units and convert Z to metres; the vertical unit is
+    # assumed to match the horizontal one (true for every ft collection seen).
+    m_per_unit <- as.numeric(units::set_units(sf::st_crs(las)$ud_unit, "m"))
+    if (abs(m_per_unit - 1) > 1e-6) {
+        message("  CRS units are ", sf::st_crs(las)$units_gdal,
+                "; scaling res and heights by ", signif(m_per_unit, 7), " m/unit")
+    }
+    # Height in metres as a point attribute: lidR evaluates the formula in the
+    # point data, so a local like m_per_unit is not visible inside it.
+    las <- add_attribute(las, las$Z * m_per_unit, "Zm")
+    metrics <- pixel_metrics(las, ~veg_metrics(z = Zm), res = res / m_per_unit)
 
     # Reproject to EPSG:6347 snapped to a global integer-meter grid so tiles
     # from different source CRSs land on a shared origin. Without this each
@@ -192,7 +258,14 @@ compute_lidar_metrics <- function(las_path, out_dir, res = 1) {
 # has made progress -- the signal the watchdog uses to kill a stalled step.
 beat <- function(hb_file) {
     if (!is.null(hb_file) && nzchar(hb_file)) {
-        try(file.create(hb_file, showWarnings = FALSE), silent = TRUE)
+        # file.create() on an existing empty file does NOT bump mtime on the
+        # /ibstorage NFS mount (zero-length truncate is a no-op), so the
+        # watchdog saw a frozen heartbeat and killed every step at 90 min
+        # (job 819803). Create once, then set the mtime explicitly.
+        try({
+            if (!file.exists(hb_file)) file.create(hb_file, showWarnings = FALSE)
+            Sys.setFileTime(hb_file, Sys.time())
+        }, silent = TRUE)
     }
     invisible(NULL)
 }
