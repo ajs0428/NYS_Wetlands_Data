@@ -16,13 +16,30 @@
 # collections. They are dropped rather than repaired because the HUC merge
 # mean-mosaics every overlapping collection, so old vegetation would blend
 # into the newer data.
+#
+# Added 2026-12-17 (after lidar_ftp job 819873), same rationale:
+#   NYS DEC Ulster 2005         -- zipped bare-earth (ground-only) shapefiles,
+#                                  not point clouds. 100% covered by 2012+.
+#   FEMA Susquehanna Basin 2007 -- LAS 1.0, no CRS. 96.1% covered by 2012+.
+#   FEMA Delaware 2005 2007     -- LAS 1.0, no CRS. 97.8% covered by 2012+.
+#   FEMA Oneida 2008            -- LAS 1.1, no CRS. 100% covered by 2012+.
+#   West of Hudson NYCDEP 2009  -- LAS 1.1, no CRS. 100% covered by 2012+.
+# LIDAR_ftp.R can now label no-CRS UTM 18N tiles as EPSG:6347, so these were
+# repairable; they are excluded to keep old vegetation out of the mean mosaic.
+# That repair stays for the newer no-CRS collections (USGS 3 County 2014,
+# FEMA Great Lakes 2014, USGS NYC 2014).
 ###############################################################################
 
 LIDAR_EXCLUDED_COLLECTIONS <- c(
     "Cortland County 2005",
     "Tompkins County 2008",
     "FEMA Sullivan 2007",
-    "NYS GPO Rensselaer Hoosick River 2010"
+    "NYS GPO Rensselaer Hoosick River 2010",
+    "NYS DEC Ulster 2005",
+    "FEMA Susquehanna Basin 2007",
+    "FEMA Delaware 2005 2007",
+    "FEMA Oneida 2008",
+    "West of Hudson NYCDEP 2009"
 )
 
 # Collection name per row. The combined index carries COLLECTION for some
