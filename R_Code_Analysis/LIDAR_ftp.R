@@ -145,6 +145,21 @@ compute_lidar_metrics <- function(las_path, out_dir, res = 1) {
     # Done here, not in the LASlib filter: -drop_class only takes 0-31.
     las <- filter_poi(las, !(Classification %in% c(40L, 41L, 45L)))
 
+    # Some USGS 2014 tiles (Long Island, Schoharie, 3 County) carry junk points
+    # at exactly (0, 0) (class 0, zero returns) plus the odd stray far outside
+    # the tile (e.g. Y = 133611 in a UTM tile). They stretch the extent to
+    # 0..600 km, so the UTM guard below rejected otherwise good tiles (job
+    # 820310). Drop exact zeros (no NY coordinate is 0 in any CRS used), then
+    # anything >1000 units beyond the 0.01-99.99% coordinate range.
+    las <- filter_poi(las, X != 0 & Y != 0)
+    if (npoints(las) > 0) {
+        qx <- quantile(las$X, c(1e-4, 1 - 1e-4)); qy <- quantile(las$Y, c(1e-4, 1 - 1e-4))
+        las <- filter_poi(las, X >= qx[1] - 1000 & X <= qx[2] + 1000 &
+                               Y >= qy[1] - 1000 & Y <= qy[2] + 1000)
+    }
+    if (npoints(las) == 0) stop("No valid points after dropping junk coordinates: ",
+                                basename(las_path))
+
     # Several collections ship LAS with no usable CRS: no projection VLRs at
     # all (FEMA Susquehanna 2007, FEMA Delaware 2005/07, FEMA Oneida 2008,
     # NYCDEP West of Hudson 2009) or GeoTIFF keys with a user-defined (32767)
