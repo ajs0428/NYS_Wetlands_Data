@@ -96,6 +96,15 @@ extractNWI <- function(
     return(invisible(NULL))
   }
   p <- sf::st_set_geometry(p, "geom")
+  # Repair invalid polygons before the per-PatchGroup union: a self-intersecting
+  # ring in gps_cd cluster_146 (R_Patches_Vector_Prod) threw a GEOS
+  # TopologyException that halted the whole run (2026-12-24). Same repair the
+  # rasterizer applies via clean_patch_vector() in patch_groups.R.
+  p <- sf::st_make_valid(p)
+  # The NWI is queried with p's bbox as WKT, which assumes EPSG:6347. gps_jc
+  # cluster_225 huc_043001060201 is stored in 4326: its degree bbox matched no
+  # NWI, so the twin came out all-UPL with no error (2026-12-24).
+  p <- sf::st_transform(p, "EPSG:6347")
 
   # One square box per patch. summarise() unions the polygons within each
   # PatchGroup back into its 256 m box. The metadata columns are reset to the

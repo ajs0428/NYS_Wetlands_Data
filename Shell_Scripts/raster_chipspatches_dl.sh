@@ -74,7 +74,17 @@ cd /ibstorage/anthony/NYS_Wetlands_Data/
 
 export TMPDIR=/ibstorage/anthony/tmp
 
+# Unload first: sbatch exports the submitting shell's env, and when that shell
+# already listed R/4.4.3 as loaded but had another R earlier on PATH, a bare
+# `module load` was a no-op. Every cluster then failed with "This is R 4.0.5,
+# package 'sf' needs >= 4.1.0" (job 822408, 2026-12-24). Abort up front instead
+# of running 61 doomed steps.
+module unload R 2>/dev/null
 module load R/4.4.3
+Rscript --version 2>&1 | grep -q "4\.4\.3" || {
+    echo "ERROR: Rscript on PATH is not R 4.4.3: $(command -v Rscript) ($(Rscript --version 2>&1))" >&2
+    exit 1
+}
 
 # The 2026-07 image update left PROJ 9.6 on every node, which the default
 # home library's terra/sf were not built against. The 4.4-R128C40 library has

@@ -155,7 +155,11 @@ locate_huc <- function(footprint) {
 #### random NWI patches from overlapping them).
 inventory_reviewed <- function(f) {
   ids <- str_match(basename(f), "cluster_(\\d+)_huc_(\\d+)")
-  p <- st_read(f, quiet = TRUE)
+  # st_make_valid: invalid reviewed polygons (e.g. gps_cd cluster_146 in
+  # R_Patches_Vector_Prod) make st_union throw a GEOS TopologyException.
+  # st_transform: gps_jc cluster_225 huc_043001060201 is stored in EPSG:4326,
+  # and mixing it with the 6347 footprints fails with "different crs".
+  p <- st_transform(st_make_valid(st_read(f, quiet = TRUE)), "EPSG:6347")
   footprint <- st_union(st_geometry(p))
 
   huc <- ids[3]
@@ -209,7 +213,7 @@ for (d in avoidDirs) {
   if (length(fs) == 0) {
     stop("AVOID_DIRS folder has no .gpkg files: ", d, call. = FALSE)
   }
-  fp <- do.call(c, lapply(fs, \(f) st_union(st_geometry(st_read(f, quiet = TRUE)))))
+  fp <- do.call(c, lapply(fs, \(f) st_union(st_transform(st_make_valid(st_geometry(st_read(f, quiet = TRUE))), "EPSG:6347"))))
   message("Avoiding ", length(fs), " footprint files from ", d)
   all_footprints <- c(all_footprints, fp)
 }
